@@ -86,7 +86,7 @@ def generate_pymol_session(out_path: str,
     assert len(density_files) <= len(colors), "Error! Too many density files, not enough colors available!"
 
     if avg_pdb_path is None or not os.path.exists(avg_pdb_path):
-        if reference_pdb is not None and reference_pdb.endswith('.pdb'):
+        if reference_pdb is not None and reference_pdb.endswith(('.pdb', '.cif')):
             structures = {os.path.basename(reference_pdb).split('.')[0]: reference_pdb}
         elif compute_avg_structure is not None:
             compute_avg_structure()
@@ -96,7 +96,7 @@ def generate_pymol_session(out_path: str,
             return
     else:
         structures = {'average_structure': avg_pdb_path}
-        if reference_pdb is not None and reference_pdb.endswith('.pdb'):
+        if reference_pdb is not None and reference_pdb.endswith(('.pdb', '.cif')):
             reference_pdb_name = os.path.basename(reference_pdb).split('.')[0]
             structures[reference_pdb_name] = reference_pdb
 

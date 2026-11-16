@@ -163,6 +163,11 @@ class CosolventMolecule(object):
         return conect
 
 class CosolventSystem(object):
+    # Field widths of the PDB ATOM record: 5 columns for the atom serial number and 4 for
+    # the residue sequence number. A system past either limit is written as mmCIF instead.
+    _PDB_MAX_ATOMS = 99999
+    _PDB_MAX_RESIDUES = 9999
+
     def __init__(self,
                  cosolvents: dict,
                  forcefields: dict,
@@ -500,22 +505,40 @@ class CosolventSystem(object):
         return force
     
     def save_pdb(self, topology: app.Topology, positions: list, out_path: str):
-        """Saves the specified topology and position to the out_path file.
+        """Saves the specified topology and positions to the out_path file.
+
+        A PDB ATOM record has five columns for the atom serial number and four for the
+        residue sequence number, so a system larger than that cannot be written as PDB
+        without both fields overflowing.  Membrane and large cosolvent boxes pass those
+        limits routinely, so such a system is written as mmCIF instead and the returned
+        path carries a ``.cif`` extension.
 
         :param topology: topology used
         :type topology: openmm.app.Topology
         :param positions: list of 3D coords
         :type positions: list
-        :param out_path: path to where to save the dile
+        :param out_path: path to where to save the file
         :type out_path: str
+        :return: the path actually written; ``out_path`` with its extension replaced by
+            ``.cif`` when the system is too large for the PDB format.
+        :rtype: str
         """
-        app.PDBFile.writeFile(
-            topology,
-            positions,
-            open(out_path, "w"),
-            keepIds=True
-        )
-        return
+        n_atoms = topology.getNumAtoms()
+        n_residues = topology.getNumResidues()
+        if n_atoms > self._PDB_MAX_ATOMS or n_residues > self._PDB_MAX_RESIDUES:
+            out_path = f"{os.path.splitext(out_path)[0]}.cif"
+            self.logger.warning(
+                f"The system has {n_atoms} atoms in {n_residues} residues, which overflows the "
+                f"PDB atom serial ({self._PDB_MAX_ATOMS}) and/or residue number "
+                f"({self._PDB_MAX_RESIDUES}) fields. Writing mmCIF instead: {out_path}"
+            )
+            with open(out_path, "w") as fo:
+                app.PDBxFile.writeFile(topology, positions, fo, keepIds=True)
+            return out_path
+
+        with open(out_path, "w") as fo:
+            app.PDBFile.writeFile(topology, positions, fo, keepIds=True)
+        return out_path
 
     def save_system(self, out_path: str, system: System):
         """Saves the openmm system to the desired out path.
@@ -575,7 +598,8 @@ class CosolventSystem(object):
             parmed_structure.save(f'{out_path}/system{pos_extension}', overwrite=True)
         elif simulation_format == "OPENMM":
             self.save_system(out_path, system)
-            self.save_pdb(topology, positions, f"{out_path}/system{pos_extension}")
+            positions_path = self.save_pdb(topology, positions, f"{out_path}/system{pos_extension}")
+            self.logger.info(f"Wrote the OpenMM coordinates to {positions_path}")
             parmed_structure.save(f'{out_path}/system{top_extension}', overwrite=True)
         else:
             self.logger.info("The specified simulation engine is not supported!")

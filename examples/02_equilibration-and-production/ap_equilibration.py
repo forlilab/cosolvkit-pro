@@ -80,7 +80,10 @@ def main():
         if not os.path.isfile(f):
             raise FileNotFoundError(
                 f"Expected CosolvKit output {f} not found. "
-                f"Run examples/01_build_cosolvent_system first (OpenMM engine)."
+                f"Run examples/01_build_cosolvent_system first (OpenMM engine). "
+                f"If the build wrote system.cif instead, the system is too large for the "
+                f"PDB format; use the system.prmtop written alongside it as the topology, "
+                f"since mdtraj and MDAnalysis cannot read mmCIF."
             )
 
     topology = PDBFile(system_pdb_file).topology
