@@ -66,12 +66,19 @@ def _plot_rmsd(rmsd_df, avg_selection, out_path):
 
 
 def rmsf_analysis(universe, out_path, avg_selection, align_selection):
-    """Compute per-atom RMSF (Å) and the trajectory average structure.
+    """Compute per-atom RMSF (Å) and the trajectory's representative structure.
 
     Assumes the trajectory is already aligned.  Writes ``rmsf_by_atom.csv``,
     ``rmsd_by_frame.csv``, their plots, and ``averaged_trajectory.pdb`` with
-    RMSF stored in the B-factor column — that PDB is the reference structure
-    for the PyMol session.
+    per-residue RMSF stored in the B-factor column — that PDB is the reference
+    structure for the PyMol session.
+
+    ``averaged_trajectory.pdb`` holds the trajectory frame with the lowest RMSD to
+    the average structure, not the averaged coordinates themselves: the average of
+    a trajectory is not a physical conformation and its bond geometry is distorted,
+    which matters because this file is the structural reference the hotspot
+    pipeline and the PyMol session are built on.  The name is kept for backwards
+    compatibility.
 
     :param universe: MD Analysis Universe.
     :type universe: MDAnalysis.Universe
@@ -111,9 +118,25 @@ def rmsf_analysis(universe, out_path, avg_selection, align_selection):
     rmsf_df = pd.DataFrame({'residue': residues, 'RMSF': rmsf.results.rmsf})
     rmsf_df.index.name = 'atom'
 
+    # B-factor = the mean RMSF over the residue's selected atoms, i.e. the same quantity
+    # rmsf_by_residue.png plots.  ``rmsf.results.rmsf`` is per atom and must not be zipped
+    # with ``selection.residues``: zip() stops at the shorter sequence, so every residue
+    # took the RMSF of an atom of the first few residues and the column was meaningless.
     universe.add_TopologyAttr('tempfactors')
-    for residue, r_value in zip(selection.residues, rmsf.results.rmsf):
-        residue.atoms.tempfactors = r_value
+    _, residue_of_atom = np.unique(selection.resindices, return_inverse=True)
+    residue_rmsf = (np.bincount(residue_of_atom, weights=rmsf.results.rmsf)
+                    / np.bincount(residue_of_atom))
+    selection.tempfactors = residue_rmsf[residue_of_atom]
+
+    # Write the frame closest to the average structure.  Every run() above iterates the
+    # trajectory to its end, so this used to write a last-frame snapshot despite the name.
+    # Column 3 of the RMSD table is the groupselections column, the RMSD of avg_selection
+    # to the average structure.  The coordinates are written unfitted, so the structure
+    # stays in the frame of the (pre-aligned) trajectory and of the density maps.
+    closest_frame = int(np.argmin(R.results.rmsd[:, 3]))
+    logger.info("Representative structure: frame %d (RMSD to average structure %.3f A)",
+                closest_frame, R.results.rmsd[closest_frame, 3])
+    universe.trajectory[closest_frame]
 
     avg_pdb_path = os.path.join(out_path, "averaged_trajectory.pdb")
     selection.write(avg_pdb_path)
