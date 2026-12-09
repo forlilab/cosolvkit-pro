@@ -262,17 +262,44 @@ class MultiReport:
     # ------------------------------------------------------------------
 
     def _load_merged_field_maps(self, cosolvents):
-        """``{cosolvent: (array, origin, delta)}`` from the merged AGFE maps, for fused scoring."""
+        """``{cosolvent: (array, origin, delta)}`` from the merged AGFE maps, for fused scoring.
+
+        Prefers the combined ``map_agfe_{cos}.dx``. That file only exists when
+        ``density_maps.use_atomtypes`` is false: with atom types on, every map is named
+        ``map_agfe_{atomtype}_{cos}.dx`` and :func:`_group_dx_by_atomtype` never emits a
+        "total" group, so the combined map is never written. Falling back to the per-atom-type
+        maps combined with ``np.minimum.reduce`` reproduces the field
+        :meth:`HotspotDetector._load_maps` detects on, so scoring and detection see the same
+        field. Without the fallback, enabling atom types silently drops binding-site scoring to
+        the member-count-biased best-of-members path.
+        """
+        import glob as glob_module
         import numpy as np
         from gridData import Grid
         maps = {}
         for cos in cosolvents:
             path = os.path.join(self._merged_dir, f"map_agfe_{cos}.dx")
-            if not os.path.isfile(path):
+            if os.path.isfile(path):
+                g = Grid(path)
+                maps[cos] = (np.asarray(g.grid), np.asarray(g.origin, dtype=float),
+                             np.asarray(g.delta, dtype=float))
                 continue
-            g = Grid(path)
-            maps[cos] = (np.asarray(g.grid), np.asarray(g.origin, dtype=float),
-                         np.asarray(g.delta, dtype=float))
+            per_type = sorted(
+                p for p in glob_module.glob(
+                    os.path.join(self._merged_dir, f"map_agfe_*_{cos}.dx"))
+                if "_raw_" not in os.path.basename(p)
+            )
+            if not per_type:
+                continue
+            grids = [Grid(p) for p in per_type]
+            maps[cos] = (np.minimum.reduce([np.asarray(g.grid) for g in grids]),
+                         np.asarray(grids[0].origin, dtype=float),
+                         np.asarray(grids[0].delta, dtype=float))
+            self.logger.info(
+                f"Fused features for '{cos}': combined {len(per_type)} per-atom-type maps "
+                f"with minimum.reduce (no map_agfe_{cos}.dx; use_atomtypes writes per-type "
+                f"maps only)."
+            )
         if not maps:
             self.logger.warning(
                 "No merged maps found for fused binding-site features; scoring will fall back "

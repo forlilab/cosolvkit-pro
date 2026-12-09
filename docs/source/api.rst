@@ -159,6 +159,16 @@ Amber/GROMACS/CHARMM topology and coordinate files), and you run the MD with the
 external engine of your choice using those files. Once the trajectory is
 produced, feed it back into CosolvKit's analysis (see below).
 
+.. note::
+
+   A PDB ATOM record has five columns for the atom serial number and four for the
+   residue sequence number. A system past either limit -- membranes and large
+   cosolvent boxes reach them routinely -- is written as ``system.cif`` (mmCIF)
+   instead of ``system.pdb``, and a warning names the file. OpenMM and PyMol read
+   mmCIF, but MDAnalysis and mdtraj do not: for such a system use the
+   ``system.prmtop`` written alongside as the topology for trajectory analysis,
+   which is what the analysis stage prefers in any case.
+
 Post processing analysis
 ########################
 

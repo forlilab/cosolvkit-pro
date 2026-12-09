@@ -11,7 +11,7 @@ import shutil
 import logging
 import dataclasses
 from dataclasses import dataclass, field
-from typing import Optional, List, Dict
+from typing import Optional, List, Dict, Union
 
 import yaml
 
@@ -31,7 +31,11 @@ def resolve_agfe_cutoff(hotspots_cfg, temperature):
 @dataclass
 class SimulationEntry:
     """A single MD simulation to include in the analysis."""
-    trajectory:  str
+    # One trajectory, or several segments of one run read as a single continuous trajectory.
+    # Segments of one replicate belong in ONE entry: listing them as separate simulations
+    # merges their maps under misc.merge_method, which weights each map equally regardless of
+    # how many frames it came from.
+    trajectory:  Union[str, List[str]]
     topology:    str
     cosolvents:  List[str]
     label:       Optional[str] = None
@@ -223,8 +227,11 @@ class AnalysisConfig:
                 raise ValueError(
                     f"simulations[{i}] has unknown keys: {sorted(unknown_sim)}"
                 )
+            traj = s["trajectory"]
+            traj = ([resolve(t) for t in traj] if isinstance(traj, (list, tuple))
+                    else resolve(traj))
             sims.append(SimulationEntry(
-                trajectory=resolve(s["trajectory"]),
+                trajectory=traj,
                 topology=resolve(s["topology"]),
                 cosolvents=list(s["cosolvents"]),
                 label=s.get("label"),

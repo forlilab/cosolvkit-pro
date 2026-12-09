@@ -35,7 +35,9 @@ def generate_vmd_session(out_path: str,
     output_vmd_file = os.path.join(out_path, "vmd_session.vmd")
 
     topology_abs_path = os.path.abspath(topology)
-    trajectory_abs_path = os.path.abspath(trajectory)
+    trajectory_files = ([trajectory] if isinstance(trajectory, str)
+                        else list(trajectory))
+    trajectory_abs_path = os.path.abspath(trajectory_files[0])
 
     vmd_script = f"""
 # VMD visualization script
