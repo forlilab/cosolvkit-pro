@@ -416,7 +416,9 @@ def generate_binding_site_session(binding_sites, reference_pdb, density_dir,
     Each site (all of them, or the top ``top_n_sites`` by rank if > 0) becomes a
     ``binding_site_{rank}`` group holding an isomesh of its union voxel mask plus
     one carved AGFE isomesh per member cosolvent, read from
-    ``density_dir/map_agfe_{cosolvent}.dx``; missing maps are skipped with a warning.
+    ``density_dir/map_agfe_{cosolvent}.dx``, or -- when ``use_atomtypes`` left only per-type
+    maps -- one isomesh per ``density_dir/map_agfe_{atomtype}_{cosolvent}.dx``; missing maps
+    are skipped with a warning.
     Note this reinitialises PyMol, discarding any loaded state.
 
     Writes ``binding_sites_session.pse`` and the replayable
@@ -480,24 +482,43 @@ def generate_binding_site_session(binding_sites, reference_pdb, density_dir,
 
         # --- per-cosolvent densities, carved to the site region ---
         for i, cosolvent in enumerate(site.cosolvents):
-            dx_path = os.path.join(density_dir, f"map_agfe_{cosolvent}.dx")
-            if not os.path.isfile(dx_path):
-                logger.warning(f"Density map not found for '{cosolvent}': {dx_path}")
+            # The combined map only exists when use_atomtypes is false. With atom types on the
+            # maps are map_agfe_{atomtype}_{cosolvent}.dx, so fall back to those -- the same
+            # fallback generate_hotspot_session uses above. Without it the session gets no
+            # density surfaces at all whenever atom-type analysis is enabled.
+            combined = os.path.join(density_dir, f"map_agfe_{cosolvent}.dx")
+            if os.path.isfile(combined):
+                dx_paths = [(None, combined)]
+            else:
+                prefix, suffix = "map_agfe_", f"_{cosolvent}.dx"
+                dx_paths = [
+                    (os.path.basename(p)[len(prefix):-len(suffix)], p)
+                    for p in sorted(glob(os.path.join(
+                        density_dir, f"map_agfe_*_{cosolvent}.dx")))
+                    if "raw" not in os.path.basename(p)
+                ]
+            if not dx_paths:
+                logger.warning(
+                    f"Density map not found for '{cosolvent}': neither {combined} nor "
+                    f"map_agfe_*_{cosolvent}.dx in {density_dir}"
+                )
                 continue
-            level = _contour_level_from_dx(dx_path)
-            map_name = f"bs{rank}_{cosolvent}_map"
-            mesh_name = f"bs{rank}_{cosolvent}_density"
             color = _BS_COSOLVENT_COLORS[i % len(_BS_COSOLVENT_COLORS)]
-            cmd.load(dx_path, map_name)
-            cmd.isomesh(mesh_name, map_name, level, center, carve=radius)
-            cmd.color(color, mesh_name)
-            members += [mesh_name, map_name]
-            lines.append(f"cmd.load('{dx_path}', '{map_name}')\n")
-            lines.append(
-                f"cmd.isomesh('{mesh_name}', '{map_name}', {level}, "
-                f"'{center}', carve={radius})\n"
-            )
-            lines.append(f"cmd.color('{color}', '{mesh_name}')\n")
+            for atype, dx_path in dx_paths:
+                tag = cosolvent if atype is None else f"{cosolvent}_{atype}"
+                level = _contour_level_from_dx(dx_path)
+                map_name = f"bs{rank}_{tag}_map"
+                mesh_name = f"bs{rank}_{tag}_density"
+                cmd.load(dx_path, map_name)
+                cmd.isomesh(mesh_name, map_name, level, center, carve=radius)
+                cmd.color(color, mesh_name)
+                members += [mesh_name, map_name]
+                lines.append(f"cmd.load('{dx_path}', '{map_name}')\n")
+                lines.append(
+                    f"cmd.isomesh('{mesh_name}', '{map_name}', {level}, "
+                    f"'{center}', carve={radius})\n"
+                )
+                lines.append(f"cmd.color('{color}', '{mesh_name}')\n")
 
         group = f"binding_site_{rank}"
         cmd.group(group, " ".join(members))
